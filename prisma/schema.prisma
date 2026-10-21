@@ -1,0 +1,81 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model PlaidItem {
+  id                    String    @id @default(cuid())
+  plaidItemId           String    @unique
+  accessTokenEncrypted  String
+  institutionId         String?
+  institutionName       String?
+  syncCursor            String?
+  status                String    @default("active")
+  lastSyncedAt          DateTime?
+  createdAt             DateTime  @default(now())
+  accounts              Account[]
+}
+
+model Account {
+  id               String        @id @default(cuid())
+  plaidItemId      String?
+  plaidItem        PlaidItem?    @relation(fields: [plaidItemId], references: [id], onDelete: Cascade)
+  plaidAccountId   String        @unique
+  name             String
+  officialName     String?
+  mask             String?
+  type             String
+  subtype          String?
+  source           String        @default("plaid")
+  institutionName  String?
+  balanceCents     Int           @default(0)
+  includeInCash    Boolean       @default(false)
+  excluded         Boolean       @default(false)
+  lastSyncedAt     DateTime?
+  transactions     Transaction[]
+}
+
+model Transaction {
+  id            String   @id @default(cuid())
+  accountId     String
+  account       Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  source        String   @default("plaid")
+  externalId    String   @unique
+  date          String
+  posted        Boolean  @default(true)
+  name          String
+  merchantName  String?
+  amountCents   Int
+  category      String
+  excluded      Boolean  @default(false)
+  obligationId  String?
+  removed       Boolean  @default(false)
+
+  @@index([date])
+  @@index([category])
+  @@index([accountId])
+}
+
+model MerchantTag {
+  id        String   @id @default(cuid())
+  needle    String   @unique
+  category  String
+  source    String
+  label     String
+  updatedAt DateTime @updatedAt
+}
+
+model BalanceSnapshot {
+  id                   String   @id @default(cuid())
+  capturedAt           DateTime @default(now())
+  asOfDate             String
+  cashTotalCents       Int
+  liquidNetWorthCents  Int
+
+  @@index([asOfDate])
+  @@index([capturedAt])
+}

@@ -1,28 +1,30 @@
-# Financial Management
+# Finance
 
-A **personal-use** local finance dashboard. It is not a bank, lender, or payment app, and it is not offered to other users.
+Local money system for one operator. Read-only Plaid. This repo does **not** move money, fetch flyers, or pick meals.
 
-## What it does
+Cross-system rules: [Personal Life OS](../Personal%20Life%20OS/docs/architecture.md). If this repo disagrees, Architecture wins. Stack: [Personal Life OS Stack](../Personal%20Life%20OS/docs/stack.md). The operator UI is [LifeOS_Frontend](../LifeOS_Frontend/README.md). This repo is the Finance API.
 
-On your own computer it shows cash balances, posted transactions, and monthly living spend by category. Later it will add savings goals, rent/tuition obligations, and a grocery list that stays inside a living budget.
+**Now:** balances, posted transactions, month spend by category.  
+**Later:** spend capture (match to Plaid), envelopes, gate on Diet list rows.  
+**Not this repo:** fridge, `ingredient_key`, WHOOP, recipe names.
 
-It does **not** move money, initiate transfers, or decline card payments.
+## Docs
 
-## How Plaid is used
+1. [Requirements](docs/requirements.md)
+2. [Architecture](docs/architecture.md)
+3. [Contracts](docs/contracts.md)
+4. [Roadmap](docs/roadmap.md)
 
-Read-only **Transactions** (plus account/balance data on the same Item) to:
+Old 14-file Chinese contracts: [docs/archive/](docs/archive/README.md).
 
-- show balances
-- sync posted transactions
-- categorize living spend
+## What Plaid is used for
 
-Not used: Auth/ACH, Identity, Income, or any payment rail.
+Transactions (and balances on the same Item): show cash, sync posted lines, categorize living spend.
 
-Plaid `access_token`s are encrypted and stored only on the operator's machine. The SQLite file and `.env` keys are not published in this repository.
+Not used: Auth/ACH, Identity, Income, payment rails.
+
+Tokens are encrypted on this machine. Do not commit `.env` or the SQLite file.
 
 ## Privacy
 
-- Single operator, local web app bound to `127.0.0.1`
-- No multi-tenant cloud
-- Financial data is not sold
-- Full transaction history is not sent to third-party models
+Single operator, bind `127.0.0.1`. No multi-tenant cloud. Do not send full transaction history to third-party models.

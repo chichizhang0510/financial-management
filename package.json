@@ -1,0 +1,32 @@
+{
+  "name": "financial-management",
+  "private": true,
+  "scripts": {
+    "dev": "next dev -H 127.0.0.1 -p 3000",
+    "build": "next build",
+    "start": "next start -H 127.0.0.1 -p 3000",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "test:watch": "vitest",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:push": "prisma db push",
+    "postinstall": "prisma generate"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.13.0",
+    "next": "^15.4.6",
+    "plaid": "^36.0.0",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1",
+    "react-plaid-link": "^4.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.17.1",
+    "@types/react": "^19.1.9",
+    "@types/react-dom": "^19.1.7",
+    "prisma": "^6.13.0",
+    "typescript": "^5.9.2",
+    "vitest": "^3.2.4"
+  }
+}
