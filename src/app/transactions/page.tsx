@@ -20,6 +20,9 @@ type TxPayload = {
     excluded: boolean;
     source: string;
     tag_source: "agent" | "user" | null;
+    category_source: "rule" | "model" | "human" | "undetermined";
+    category_confidence: number | null;
+    review_flag: "low_confidence" | "invalid_model_output" | "undetermined" | null;
   }>;
 };
 
@@ -82,9 +85,7 @@ function TransactionsClient() {
       <div className="page-head">
         <div>
           <h1>流水</h1>
-          <p className="lede">
-            来自 Plaid 同步。先按规则分类；认不出的才打标签。你改分类会钉到这个商户上。
-          </p>
+          <p className="lede">同步或导入时自动分类。只有拿不准的会标出来，改过的不会被盖掉。</p>
         </div>
         <SyncButton onSynced={() => void load()} />
       </div>
@@ -136,6 +137,12 @@ function TransactionsClient() {
         </button>
       </form>
 
+      {data.transactions.some((tx) => tx.review_flag) ? (
+        <p className="muted">
+          {data.transactions.filter((tx) => tx.review_flag).length} 笔未能确定，可以之后再改。
+        </p>
+      ) : null}
+
       <section className="card" style={{ marginTop: 12 }}>
         {data.transactions.length === 0 ? (
           <p className="empty">这个筛选条件下没有流水。</p>
@@ -163,6 +170,9 @@ function TransactionsClient() {
                       ariaLabel={`${tx.merchant_name ?? tx.name} 的分类`}
                       onChange={(category) => void retag(tx.id, category)}
                     />
+                    {classificationHint(tx) ? (
+                      <div className={tx.review_flag ? "review-flag" : "muted source-hint"}>{classificationHint(tx)}</div>
+                    ) : null}
                     {tx.tag_source ? (
                       <div className="muted">{tx.tag_source === "user" ? "你标的" : "助手标的"}</div>
                     ) : null}
@@ -176,6 +186,19 @@ function TransactionsClient() {
       </section>
     </main>
   );
+}
+
+function classificationHint(tx: TxPayload["transactions"][number]): string | null {
+  if (tx.review_flag === "low_confidence") {
+    const pct = tx.category_confidence == null ? "" : ` · ${Math.round(tx.category_confidence * 100)}%`;
+    return `低置信度${pct}`;
+  }
+  if (tx.review_flag === "invalid_model_output") return "模型结果无效";
+  if (tx.review_flag === "undetermined") return "未能确定";
+  if (tx.category_source === "model" && tx.category_confidence != null) {
+    return `自动 ${Math.round(tx.category_confidence * 100)}%`;
+  }
+  return null;
 }
 
 export default function TransactionsPage() {

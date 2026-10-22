@@ -2,15 +2,22 @@ import { lookupMerchantTag, merchantHaystack, type MerchantTag } from "./merchan
 
 export const SPEND_CATEGORIES = [
   "housing",
+  "utilities",
   "groceries",
   "dining",
   "transport",
+  "travel",
   "subscriptions",
   "shopping",
+  "clothing",
+  "home",
+  "personal_care",
   "education",
   "entertainment",
   "medical",
+  "people",
   "other",
+  "unconfirmed",
 ] as const;
 
 export const NON_SPEND_CATEGORIES = [
@@ -21,6 +28,15 @@ export const NON_SPEND_CATEGORIES = [
 ] as const;
 
 export const ALL_CATEGORIES = [...SPEND_CATEGORIES, ...NON_SPEND_CATEGORIES] as const;
+
+/**
+ * "unconfirmed" is the system's own bucket for spend it could not identify yet.
+ * It counts toward spend totals, but a model may never choose it.
+ */
+export const UNCONFIRMED = "unconfirmed" as const;
+
+/** Categories a classification model may return. */
+export const MODEL_CATEGORIES = ALL_CATEGORIES.filter((category) => category !== UNCONFIRMED);
 
 export type SpendCategory = (typeof SPEND_CATEGORIES)[number];
 export type NonSpendCategory = (typeof NON_SPEND_CATEGORIES)[number];
@@ -35,10 +51,17 @@ export function isCategory(value: string): value is Category {
 }
 
 const BANK_OP_RULES: Array<{ category: Category; needles: string[] }> = [
-  { category: "credit_card_payment", needles: ["PAYMENT THANK YOU", "CREDIT CARD BILL", "MOBILE BANKING PAYMENT TO CRD"] },
+  {
+    category: "credit_card_payment",
+    // "PAYMENT FROM CHK/SAV ####" is the card side of paying the card from checking or savings.
+    needles: ["PAYMENT THANK YOU", "CREDIT CARD BILL", "MOBILE BANKING PAYMENT TO CRD", "PAYMENT FROM CHK", "PAYMENT FROM SAV"],
+  },
   { category: "savings_transfer", needles: ["TRANSFER TO SAV", "KEEP THE CHANGE", "SAVINGS TRANSFER"] },
   { category: "income", needles: ["PAYROLL", "DIRECT DEP", "DIRECT DEPOSIT", "DES:PAYROLL", "CASHREWARD", "CASH REWARDS"] },
-  { category: "transfer", needles: ["ZELLE", "WIRE TYPE", "ONLINE BANKING TRANSFER", "TRANSFER", "WITHDRWL", "WITHDRAWAL"] },
+  // Zelle to or from a person is real spending (rent, split bills); money back offsets it.
+  // Transfers between the operator's own accounts stay "transfer" and never count.
+  { category: "people", needles: ["ZELLE"] },
+  { category: "transfer", needles: ["WIRE TYPE", "ONLINE BANKING TRANSFER", "TRANSFER", "WITHDRWL", "WITHDRAWAL"] },
 ];
 
 const MERCHANT_RULES: Array<{ category: Category; needles: string[] }> = [
@@ -75,7 +98,7 @@ const MERCHANT_RULES: Array<{ category: Category; needles: string[] }> = [
   },
   {
     category: "education",
-    needles: ["COURSERA", "UDEMY", "CHEGG", "TUITION", "UNIVERSITY", "UW BOOKSTORE", "ANITABORG", "ANITA BORG"],
+    needles: ["COURSERA", "UDEMY", "CHEGG", "TUITION", "UW BOOKSTORE", "ANITABORG", "ANITA BORG"],
   },
   {
     category: "entertainment",
@@ -125,9 +148,10 @@ const MERCHANT_RULES: Array<{ category: Category; needles: string[] }> = [
     ],
   },
   { category: "transport", needles: ["UBER", "LYFT", "ORCA", "ORC*", "CHEVRON", "SHELL OIL", "EXXON", "BP#"] },
+  { category: "housing", needles: ["RENT"] },
   {
-    category: "housing",
-    needles: ["RENT", "COMCAST", "XFINITY", "PUGET SOUND ENERGY", "SEATTLE CITY LIGHT", "GUARDIAN WATER", "WATER AND POWER"],
+    category: "utilities",
+    needles: ["COMCAST", "XFINITY", "PUGET SOUND ENERGY", "SEATTLE CITY LIGHT", "GUARDIAN WATER", "WATER AND POWER"],
   },
   {
     category: "shopping",
@@ -135,9 +159,17 @@ const MERCHANT_RULES: Array<{ category: Category; needles: string[] }> = [
   },
 ];
 
+/** Short needles must match a whole word: "RENT" must not hit RENTON, PARENT or CURRENT. */
+const WHOLE_WORD_NEEDLES = new Set(["RENT"]);
+
+function needleMatches(hay: string, needle: string): boolean {
+  if (!WHOLE_WORD_NEEDLES.has(needle)) return hay.includes(needle);
+  return new RegExp(`(^|[^A-Z])${needle}([^A-Z]|$)`).test(hay);
+}
+
 function firstNeedleMatch(hay: string, rules: Array<{ category: Category; needles: string[] }>): Category {
   for (const rule of rules) {
-    if (rule.needles.some((needle) => hay.includes(needle))) return rule.category;
+    if (rule.needles.some((needle) => needleMatches(hay, needle))) return rule.category;
   }
   return "other";
 }

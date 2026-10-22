@@ -10,10 +10,12 @@ function hasRequiredModels(client: PrismaClient) {
   const row = client as PrismaClient & {
     merchantTag?: { findMany?: unknown };
     balanceSnapshot?: { findMany?: unknown };
+    classificationAudit?: { findMany?: unknown };
   };
   return (
     typeof row.merchantTag?.findMany === "function" &&
-    typeof row.balanceSnapshot?.findMany === "function"
+    typeof row.balanceSnapshot?.findMany === "function" &&
+    typeof row.classificationAudit?.findMany === "function"
   );
 }
 

@@ -2,8 +2,11 @@ import type { PrismaClient } from "@prisma/client";
 import type {
   FinanceStore,
   InsertBalanceSnapshotInput,
+  AppendClassificationAuditInput,
+  CategoryUpdate,
   StoredAccount,
   StoredBalanceSnapshot,
+  StoredClassificationAudit,
   StoredPlaidItem,
   StoredTransaction,
   TransactionFilter,
@@ -85,6 +88,13 @@ function mapTx(row: {
   excluded: boolean;
   obligationId: string | null;
   removed: boolean;
+  categorySource: string;
+  categoryConfidenceMilli: number | null;
+  categoryReason: string | null;
+  categoryConfirmed: boolean;
+  reviewFlag: string | null;
+  suggestedCategory: string | null;
+  categoryEvidence: string | null;
 }): StoredTransaction {
   return {
     id: row.id,
@@ -100,7 +110,28 @@ function mapTx(row: {
     excluded: row.excluded,
     obligationId: row.obligationId,
     removed: row.removed,
+    categorySource: asCategorySource(row.categorySource),
+    categoryConfidenceMilli: row.categoryConfidenceMilli,
+    categoryReason: row.categoryReason,
+    categoryConfirmed: row.categoryConfirmed,
+    reviewFlag: asReviewFlag(row.reviewFlag),
+    suggestedCategory: row.suggestedCategory,
+    categoryEvidence: parseEvidence(row.categoryEvidence),
   };
+}
+
+function parseEvidence(value: string | null): string[] {
+  if (!value) return [];
+  try {
+    const parsed: unknown = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function serializeEvidence(value: string[] | undefined | null): string | null {
+  return value && value.length > 0 ? JSON.stringify(value.slice(0, 6)) : null;
 }
 
 export function createPrismaStore(prisma: PrismaClient): FinanceStore {
@@ -231,16 +262,52 @@ export function createPrismaStore(prisma: PrismaClient): FinanceStore {
       return row ? mapTx(row) : null;
     },
 
-    async updateTransactionCategory(id, category) {
-      await prisma.transaction.update({ where: { id }, data: { category } });
+    async updateTransactionCategory(id, category, patch?: CategoryUpdate) {
+      const existing = await prisma.transaction.findUnique({ where: { id } });
+      if (!existing || (existing.categoryConfirmed && !patch?.confirm)) return;
+      await prisma.transaction.update({
+        where: { id },
+        data: patch?.confirm
+          ? {
+              category,
+              categoryConfirmed: true,
+              categorySource: "human",
+              reviewFlag: null,
+            }
+          : {
+              category,
+              ...(patch?.source ? { categorySource: patch.source } : {}),
+              ...(patch && "confidenceMilli" in patch ? { categoryConfidenceMilli: patch.confidenceMilli ?? null } : {}),
+              ...(patch && "reason" in patch ? { categoryReason: patch.reason ?? null } : {}),
+              ...(patch && "reviewFlag" in patch ? { reviewFlag: patch.reviewFlag ?? null } : {}),
+              ...(patch && "suggestedCategory" in patch ? { suggestedCategory: patch.suggestedCategory ?? null } : {}),
+              ...(patch && "evidence" in patch ? { categoryEvidence: serializeEvidence(patch.evidence) } : {}),
+            },
+      });
     },
 
     async upsertTransaction(input: UpsertTransactionInput) {
-      const row = await prisma.transaction.upsert({
-        where: { externalId: input.externalId },
-        create: { ...input, removed: false },
-        update: {
+      const existing = await prisma.transaction.findUnique({ where: { externalId: input.externalId } });
+      if (existing) {
+        const row = await prisma.transaction.update({
+          where: { externalId: input.externalId },
+          data: {
+            accountId: input.accountId,
+            date: input.date,
+            posted: input.posted,
+            name: input.name,
+            merchantName: input.merchantName,
+            amountCents: input.amountCents,
+            removed: false,
+          },
+        });
+        return mapTx(row);
+      }
+      const row = await prisma.transaction.create({
+        data: {
           accountId: input.accountId,
+          source: input.source,
+          externalId: input.externalId,
           date: input.date,
           posted: input.posted,
           name: input.name,
@@ -248,9 +315,44 @@ export function createPrismaStore(prisma: PrismaClient): FinanceStore {
           amountCents: input.amountCents,
           category: input.category,
           removed: false,
+          categorySource: input.categorySource ?? "rule",
+          categoryConfidenceMilli: input.categoryConfidenceMilli ?? null,
+          categoryReason: input.categoryReason ?? null,
+          categoryConfirmed: input.categoryConfirmed ?? false,
+          reviewFlag: input.reviewFlag ?? null,
+          suggestedCategory: input.suggestedCategory ?? null,
+          categoryEvidence: serializeEvidence(input.categoryEvidence),
         },
       });
       return mapTx(row);
+    },
+
+    async appendClassificationAudit(input: AppendClassificationAuditInput) {
+      const row = await prisma.classificationAudit.create({
+        data: {
+          transactionId: input.transactionId,
+          action: input.action,
+          source: input.source,
+          category: input.category,
+          previousCategory: input.previousCategory ?? null,
+          suggestedCategory: input.suggestedCategory ?? null,
+          confidenceMilli: input.confidenceMilli,
+          reason: input.reason,
+          evidence: serializeEvidence(input.evidence),
+          reviewFlag: input.reviewFlag,
+          model: input.model ?? null,
+          promptVersion: input.promptVersion ?? null,
+        },
+      });
+      return mapAudit(row);
+    },
+
+    async listClassificationAudits(transactionId) {
+      const rows = await prisma.classificationAudit.findMany({
+        where: transactionId ? { transactionId } : {},
+        orderBy: { createdAt: "asc" },
+      });
+      return rows.map(mapAudit);
     },
 
     async markRemovedByExternalId(externalId) {
@@ -293,6 +395,50 @@ export function createPrismaStore(prisma: PrismaClient): FinanceStore {
     async deleteMerchantTag(needle) {
       await prisma.merchantTag.deleteMany({ where: { needle } });
     },
+  };
+}
+
+function asCategorySource(value: string): StoredTransaction["categorySource"] {
+  if (value === "model" || value === "human" || value === "undetermined") return value;
+  return "rule";
+}
+
+function asReviewFlag(value: string | null): StoredTransaction["reviewFlag"] {
+  if (value === "low_confidence" || value === "invalid_model_output" || value === "undetermined") return value;
+  return null;
+}
+
+function mapAudit(row: {
+  id: string;
+  transactionId: string;
+  action: string;
+  source: string;
+  category: string;
+  previousCategory: string | null;
+  suggestedCategory: string | null;
+  confidenceMilli: number | null;
+  reason: string | null;
+  evidence: string | null;
+  reviewFlag: string | null;
+  model: string | null;
+  promptVersion: string | null;
+  createdAt: Date;
+}): StoredClassificationAudit {
+  return {
+    id: row.id,
+    transactionId: row.transactionId,
+    action: row.action as StoredClassificationAudit["action"],
+    source: asCategorySource(row.source),
+    category: row.category,
+    previousCategory: row.previousCategory,
+    suggestedCategory: row.suggestedCategory,
+    confidenceMilli: row.confidenceMilli,
+    reason: row.reason,
+    evidence: parseEvidence(row.evidence),
+    reviewFlag: asReviewFlag(row.reviewFlag),
+    model: row.model,
+    promptVersion: row.promptVersion,
+    createdAt: row.createdAt,
   };
 }
 

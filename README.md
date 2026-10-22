@@ -2,7 +2,7 @@
 
 Local money system for one operator. Read-only Plaid. This repo does **not** move money, fetch flyers, or pick meals.
 
-Cross-system rules: [Personal Life OS](../Personal%20Life%20OS/docs/architecture.md). If this repo disagrees, Architecture wins. Stack: [Personal Life OS Stack](../Personal%20Life%20OS/docs/stack.md). The operator UI is [LifeOS_Frontend](../LifeOS_Frontend/README.md). This repo is the Finance API.
+Cross-system rules: [Personal Life OS](../lifeOS-backend/docs/architecture.md). If this repo disagrees, Architecture wins. Stack: [Personal Life OS Stack](../lifeOS-backend/docs/stack.md). The operator UI is [Life OS Frontend](../lifeOS-frontend/README.md). This repo is the Finance API.
 
 **Now:** balances, posted transactions, month spend by category.  
 **Later:** spend capture (match to Plaid), envelopes, gate on Diet list rows.  

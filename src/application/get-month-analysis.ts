@@ -26,7 +26,6 @@ import {
   freshnessPayload,
   latestSync,
   phase1Alerts,
-  reclassifyStoredTransactions,
   toNamedTxn,
   toSpendTxn,
   toTxDto,
@@ -46,7 +45,6 @@ export function getMonthAnalysis(store: FinanceStore) {
 
     const window = resolveAnalysisWindow(range, new Date(), input.month);
     const historyFrom = addCalendarDays(window.start, -180);
-    await reclassifyStoredTransactions(store);
     const [items, accounts, txs] = await Promise.all([
       store.listItems(),
       store.listAccounts(),
@@ -54,6 +52,7 @@ export function getMonthAnalysis(store: FinanceStore) {
     ]);
 
     const visibleAccounts = accounts.filter((account) => !account.excluded);
+    const dailyAccounts = visibleAccounts.filter(isDailyAccount);
     const lastSyncedAt = latestSync(items, accounts);
     const connected = items.length > 0 || visibleAccounts.length > 0;
     const named = txs.map(toNamedTxn);
@@ -124,6 +123,20 @@ export function getMonthAnalysis(store: FinanceStore) {
       bills: bills.map(toLine),
       subscriptions: subscriptions.map(toLine),
       merchants: topMerchants(named, window.start, window.end, 5),
+      spend_by_account: dailyAccounts
+        .map((account) => ({
+          id: account.id,
+          name: account.name,
+          mask: account.mask,
+          type: account.type,
+          subtype: account.subtype,
+          spent_cents: txs
+            .filter((tx) => tx.accountId === account.id)
+            .filter((tx) => dateInInclusiveRange(tx.date, window.start, window.end))
+            .filter((tx) => isLivingSpendTxn(toSpendTxn(tx)))
+            .reduce((sum, tx) => sum + tx.amountCents, 0),
+        }))
+        .sort((left, right) => right.spent_cents - left.spent_cents || left.name.localeCompare(right.name)),
       transfers: transfers.map(toLine),
       fees: fees.map(toLine),
       anomalies: detectAnomalies(named, window.start, window.end),
@@ -133,10 +146,17 @@ export function getMonthAnalysis(store: FinanceStore) {
         .map(toLine),
       recent_transactions: txs
         .filter((tx) => dateInInclusiveRange(tx.date, window.start, window.end))
-        .slice(0, 12)
+        .slice(0, 50)
         .map(toTxDto),
     };
   };
+}
+
+/** Everyday cash accounts plus credit cards. Deposits and investments stay out of this spend view. */
+function isDailyAccount(account: { type: string; subtype: string | null }) {
+  const type = account.type.toLowerCase();
+  const subtype = account.subtype?.toLowerCase() ?? "";
+  return type === "credit" || (type === "depository" && (subtype === "checking" || subtype === "savings"));
 }
 
 function toLine(tx: ReturnType<typeof toNamedTxn>) {

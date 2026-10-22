@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   cashRunway,
+  categorySpendRows,
   detectAnomalies,
   isFeeOrInterest,
   lastSnapshotPerDay,
@@ -46,6 +47,20 @@ describe("periodDelta", () => {
 
   it("leaves percent empty when prior is zero and current is not", () => {
     expect(periodDelta(5000, 0).delta_pct).toBeNull();
+  });
+});
+
+describe("categorySpendRows", () => {
+  it("orders categories by current-period spend", () => {
+    const rows = categorySpendRows(
+      [tx({ category: "groceries", amountCents: 1200 }), tx({ category: "dining", amountCents: 3500 })],
+      [],
+      "2026-08-01",
+      "2026-08-31",
+      "2026-07-01",
+      "2026-07-31",
+    );
+    expect(rows.map((row) => row.category)).toEqual(["dining", "groceries"]);
   });
 });
 

@@ -261,6 +261,16 @@ th {
   color: var(--red);
 }
 
+.source-hint,
+.review-flag {
+  font-size: 0.75rem;
+  margin-top: 2px;
+}
+
+.review-flag {
+  color: var(--amber);
+}
+
 .stat-sub {
   margin: 6px 0 0;
   color: var(--muted);

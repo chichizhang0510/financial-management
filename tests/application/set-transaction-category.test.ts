@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createApp } from "@/application/app";
+import { reclassifyStoredTransactions } from "@/application/panel";
 import { createFakePlaid, createMemoryStore } from "./helpers";
 
 describe("setTransactionCategory", () => {
@@ -46,6 +47,8 @@ describe("setTransactionCategory", () => {
       category: "other",
     });
 
+    // Rows inserted directly skip ingest, so apply rules the way sync does.
+    await reclassifyStoredTransactions(store);
     const listed = await app.listTransactions({ month: "2026-08" });
     expect(listed.transactions.every((tx) => tx.category === "dining")).toBe(true);
 

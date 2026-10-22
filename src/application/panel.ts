@@ -1,5 +1,5 @@
 import { AGENT_MERCHANT_TAGS } from "./agent-merchant-tags";
-import { classifyByRules, classifyTransaction, isCategory } from "@/domain/category";
+import { UNCONFIRMED, classifyByRules, classifyTransaction, isCategory } from "@/domain/category";
 import { todayIsoDate } from "@/domain/month";
 import type { MerchantTag } from "@/domain/merchant-tag";
 import { lookupMerchantTag, merchantHaystack } from "@/domain/merchant-tag";
@@ -159,15 +159,62 @@ export async function loadMerchantTags(store: FinanceStore): Promise<MerchantTag
   return toDomainTags(await store.listMerchantTags());
 }
 
+/**
+ * Re-apply rules to stored rows. Runs after every sync and every merchant-rule change.
+ * - Rows a human set are never touched.
+ * - A rule (built-in or merchant rule) overrides an earlier model or "unconfirmed" result.
+ * - Old unmatched "other" rows move to "unconfirmed" (one-time backfill, idempotent).
+ * Each change writes an audit row with the previous category.
+ */
 export async function reclassifyStoredTransactions(store: FinanceStore) {
   const tags = await loadMerchantTags(store);
   const txs = await store.listTransactions();
+  let changed = 0;
   for (const tx of txs) {
+    if (tx.categoryConfirmed || tx.categorySource === "human") continue;
     const next = classifyTransaction({ name: tx.name, merchantName: tx.merchantName, tags });
-    if (next !== tx.category) {
-      await store.updateTransactionCategory(tx.id, next);
+
+    if (next !== "other") {
+      if (next === tx.category && tx.categorySource === "rule") continue;
+      await store.updateTransactionCategory(tx.id, next, {
+        source: "rule",
+        reviewFlag: null,
+        reason: null,
+        confidenceMilli: null,
+      });
+      await store.appendClassificationAudit({
+        transactionId: tx.id,
+        action: "rule_reclassify",
+        source: "rule",
+        category: next,
+        previousCategory: tx.category,
+        confidenceMilli: null,
+        reason: null,
+        reviewFlag: null,
+      });
+      changed += 1;
+      continue;
+    }
+
+    if (tx.category === "other" && (tx.categorySource === "rule" || tx.categorySource === "undetermined")) {
+      await store.updateTransactionCategory(tx.id, UNCONFIRMED, {
+        source: "undetermined",
+        reviewFlag: "undetermined",
+      });
+      await store.appendClassificationAudit({
+        transactionId: tx.id,
+        action: "unknown_backfill",
+        source: "undetermined",
+        category: UNCONFIRMED,
+        previousCategory: tx.category,
+        confidenceMilli: null,
+        reason: "No rule matched; moved from other to unconfirmed.",
+        reviewFlag: "undetermined",
+      });
+      changed += 1;
     }
   }
+  return { changed };
 }
 
 export function tagForTransaction(tx: Pick<StoredTransaction, "name" | "merchantName">, tags: MerchantTag[]) {

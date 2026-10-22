@@ -3,6 +3,7 @@ import { addCalendarDays, lastClosedYearMonths, type YearMonth } from "./month";
 import {
   dateInInclusiveRange,
   isLivingSpendTxn,
+  isSpendCharge,
   spendAmount,
   type SpendTxn,
 } from "./spend";
@@ -92,8 +93,8 @@ export function isSubscriptionTxn(tx: SpendTxn): boolean {
 
 export function isTransferTxn(tx: NamedTxn): boolean {
   if (tx.excluded) return false;
-  if (tx.category === "transfer") return true;
-  return merchantKey(tx).includes("ZELLE");
+  // Only moves between the operator's own accounts. Zelle to people is spend ("people").
+  return tx.category === "transfer";
 }
 
 export function isFeeOrInterest(name: string): boolean {
@@ -132,7 +133,10 @@ export function topMerchants(txs: NamedTxn[], start: string, end: string, limit 
     row.spent_cents += spendAmount(tx);
     totals.set(key, row);
   }
-  return [...totals.values()].sort((a, b) => b.spent_cents - a.spent_cents).slice(0, limit);
+  return [...totals.values()]
+    .filter((row) => row.spent_cents > 0)
+    .sort((a, b) => b.spent_cents - a.spent_cents)
+    .slice(0, limit);
 }
 
 export function categorySpendRows(
@@ -151,7 +155,9 @@ export function categorySpendRows(
       .filter((tx) => isLivingSpendTxn(tx) && tx.category === category && dateInInclusiveRange(tx.date, priorStart, priorEnd))
       .reduce((sum, tx) => sum + spendAmount(tx), 0);
     return { category, spent_cents: spent, prior_cents: priorCents, delta_cents: spent - priorCents };
-  }).filter((row) => row.spent_cents !== 0 || row.prior_cents !== 0);
+  })
+    .filter((row) => row.spent_cents !== 0 || row.prior_cents !== 0)
+    .sort((left, right) => right.spent_cents - left.spent_cents || left.category.localeCompare(right.category));
 }
 
 export function cashRunway(input: {
@@ -231,7 +237,8 @@ function median(values: number[]): number {
 }
 
 export function detectAnomalies(txs: NamedTxn[], windowStart: string, windowEnd: string): Anomaly[] {
-  const posted = txs.filter((tx) => isLivingSpendTxn(tx));
+  // Alerts look at charges only; a refund is never a spike, new merchant or duplicate.
+  const posted = txs.filter((tx) => isLivingSpendTxn(tx) && isSpendCharge(tx));
   const inWindow = posted.filter((tx) => dateInInclusiveRange(tx.date, windowStart, windowEnd));
   const found: Anomaly[] = [];
 

@@ -2,8 +2,11 @@ import type {
   FinanceStore,
   InsertBalanceSnapshotInput,
   PlaidPort,
+  AppendClassificationAuditInput,
+  CategoryUpdate,
   StoredAccount,
   StoredBalanceSnapshot,
+  StoredClassificationAudit,
   StoredPlaidItem,
   StoredMerchantTag,
   StoredTransaction,
@@ -20,6 +23,7 @@ export function createMemoryStore(): FinanceStore {
   const transactions = new Map<string, StoredTransaction>();
   const snapshots = new Map<string, StoredBalanceSnapshot>();
   const tags = new Map<string, StoredMerchantTag>();
+  const audits: StoredClassificationAudit[] = [];
   let seq = 1;
   const id = () => `id-${seq++}`;
 
@@ -56,7 +60,12 @@ export function createMemoryStore(): FinanceStore {
         if (account.plaidItemId === itemId) {
           accounts.delete(key);
           for (const [txKey, tx] of transactions) {
-            if (tx.accountId === account.id) transactions.delete(txKey);
+            if (tx.accountId === account.id) {
+              transactions.delete(txKey);
+              for (let index = audits.length - 1; index >= 0; index -= 1) {
+                if (audits[index]?.transactionId === tx.id) audits.splice(index, 1);
+              }
+            }
           }
         }
       }
@@ -108,29 +117,81 @@ export function createMemoryStore(): FinanceStore {
     async getTransactionByExternalId(externalId) {
       return [...transactions.values()].find((row) => row.externalId === externalId) ?? null;
     },
-    async updateTransactionCategory(id, category) {
+    async updateTransactionCategory(id, category, patch?: CategoryUpdate) {
       const row = [...transactions.values()].find((tx) => tx.id === id);
-      if (row) transactions.set(row.id, { ...row, category });
+      if (!row || (row.categoryConfirmed && !patch?.confirm)) return;
+      const next: StoredTransaction = { ...row, category };
+      if (patch?.confirm) {
+        next.categoryConfirmed = true;
+        next.categorySource = "human";
+        next.categoryConfidenceMilli = null;
+        next.categoryReason = null;
+        next.reviewFlag = null;
+      } else if (patch) {
+        if (patch.source) next.categorySource = patch.source;
+        if ("confidenceMilli" in patch) next.categoryConfidenceMilli = patch.confidenceMilli ?? null;
+        if ("reason" in patch) next.categoryReason = patch.reason ?? null;
+        if ("reviewFlag" in patch) next.reviewFlag = patch.reviewFlag ?? null;
+        if ("suggestedCategory" in patch) next.suggestedCategory = patch.suggestedCategory ?? null;
+        if ("evidence" in patch) next.categoryEvidence = patch.evidence ?? [];
+      }
+      transactions.set(row.id, next);
     },
     async upsertTransaction(input: UpsertTransactionInput) {
       const existing = [...transactions.values()].find((row) => row.externalId === input.externalId);
-      const row: StoredTransaction = {
-        id: existing?.id ?? id(),
-        accountId: input.accountId,
-        source: input.source,
-        externalId: input.externalId,
-        date: input.date,
-        posted: input.posted,
-        name: input.name,
-        merchantName: input.merchantName,
-        amountCents: input.amountCents,
-        category: input.category,
-        excluded: existing?.excluded ?? false,
-        obligationId: existing?.obligationId ?? null,
-        removed: false,
-      };
+      const row: StoredTransaction = existing
+        ? {
+            ...existing,
+            accountId: input.accountId,
+            source: input.source,
+            date: input.date,
+            posted: input.posted,
+            name: input.name,
+            merchantName: input.merchantName,
+            amountCents: input.amountCents,
+            removed: false,
+          }
+        : {
+            id: id(),
+            accountId: input.accountId,
+            source: input.source,
+            externalId: input.externalId,
+            date: input.date,
+            posted: input.posted,
+            name: input.name,
+            merchantName: input.merchantName,
+            amountCents: input.amountCents,
+            category: input.category,
+            excluded: false,
+            obligationId: null,
+            removed: false,
+            categorySource: input.categorySource ?? "rule",
+            categoryConfidenceMilli: input.categoryConfidenceMilli ?? null,
+            categoryReason: input.categoryReason ?? null,
+            categoryConfirmed: input.categoryConfirmed ?? false,
+            reviewFlag: input.reviewFlag ?? null,
+            suggestedCategory: input.suggestedCategory ?? null,
+            categoryEvidence: input.categoryEvidence ?? [],
+          };
       transactions.set(row.id, row);
       return row;
+    },
+    async appendClassificationAudit(input: AppendClassificationAuditInput) {
+      const row: StoredClassificationAudit = {
+        id: id(),
+        createdAt: new Date(),
+        previousCategory: null,
+        suggestedCategory: null,
+        evidence: [],
+        model: null,
+        promptVersion: null,
+        ...input,
+      } as StoredClassificationAudit;
+      audits.push(row);
+      return row;
+    },
+    async listClassificationAudits(transactionId) {
+      return audits.filter((row) => (transactionId ? row.transactionId === transactionId : true));
     },
     async markRemovedByExternalId(externalId) {
       for (const [key, tx] of transactions) {

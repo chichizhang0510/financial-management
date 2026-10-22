@@ -7,7 +7,6 @@ import {
   freshnessPayload,
   latestSync,
   phase1Alerts,
-  reclassifyStoredTransactions,
   toAccountDto,
   toSpendTxn,
   toTxDto,
@@ -24,7 +23,6 @@ export function getDashboard(store: FinanceStore) {
         ? `${month}-${String(today.day).padStart(2, "0")}`
         : `${month}-${String(daysInMonth(year, monthNum)).padStart(2, "0")}`;
 
-    await reclassifyStoredTransactions(store);
     const [items, accounts, monthTxs, recent] = await Promise.all([
       store.listItems(),
       store.listAccounts(),

@@ -1,11 +1,10 @@
 import { currentYearMonth, parseIsoDate, parseYearMonth } from "@/domain/month";
 import { ValidationError } from "./errors";
-import { loadMerchantTags, reclassifyStoredTransactions, tagSourceForDisplay } from "./panel";
+import { loadMerchantTags, tagSourceForDisplay } from "./panel";
 import type { FinanceStore, TransactionFilter } from "./ports";
 
 export function listTransactions(store: FinanceStore) {
   return async function run(filter: TransactionFilter = {}) {
-    await reclassifyStoredTransactions(store);
     const tags = await loadMerchantTags(store);
     if (filter.from || filter.to) {
       assertIsoDate(filter.from, "from");
@@ -60,5 +59,12 @@ function toDto(
     excluded: tx.excluded,
     source: tx.source,
     tag_source: tagSourceForDisplay(tx, tags),
+    category_source: tx.categorySource,
+    category_confidence: tx.categoryConfidenceMilli == null ? null : tx.categoryConfidenceMilli / 1000,
+    category_reason: tx.categoryReason,
+    category_confirmed: tx.categoryConfirmed,
+    category_evidence: tx.categoryEvidence,
+    suggested_category: tx.suggestedCategory,
+    review_flag: tx.reviewFlag,
   };
 }

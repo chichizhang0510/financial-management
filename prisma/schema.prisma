@@ -50,14 +50,42 @@ model Transaction {
   name          String
   merchantName  String?
   amountCents   Int
-  category      String
-  excluded      Boolean  @default(false)
-  obligationId  String?
-  removed       Boolean  @default(false)
+  category                String
+  excluded                Boolean  @default(false)
+  obligationId            String?
+  removed                 Boolean  @default(false)
+  categorySource          String   @default("rule")
+  categoryConfidenceMilli Int?
+  categoryReason          String?
+  categoryConfirmed       Boolean  @default(false)
+  reviewFlag              String?
+  suggestedCategory       String?
+  categoryEvidence        String?
+  classificationAudits    ClassificationAudit[]
 
   @@index([date])
   @@index([category])
   @@index([accountId])
+}
+
+model ClassificationAudit {
+  id               String      @id @default(cuid())
+  transactionId    String
+  transaction      Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  action           String
+  source           String
+  category         String
+  previousCategory String?
+  suggestedCategory String?
+  confidenceMilli  Int?
+  reason           String?
+  evidence         String?
+  reviewFlag       String?
+  model            String?
+  promptVersion    String?
+  createdAt        DateTime    @default(now())
+
+  @@index([transactionId, createdAt])
 }
 
 model MerchantTag {

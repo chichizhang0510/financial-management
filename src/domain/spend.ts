@@ -14,8 +14,20 @@ export function dateInInclusiveRange(isoDate: string, start: string, end: string
   return isoDate >= start && isoDate <= end;
 }
 
+/**
+ * Spend is net per category: a refund (negative amount) in a spend category offsets the
+ * charges in that category. Money coming in under "unconfirmed" is not a known refund
+ * (it is often a transfer or deposit), so it never offsets spend.
+ */
 export function isSpendLike(tx: SpendTxn): boolean {
-  return !tx.excluded && isSpendCategory(tx.category) && tx.amountCents > 0;
+  if (tx.excluded || !isSpendCategory(tx.category) || tx.amountCents === 0) return false;
+  if (tx.amountCents < 0) return tx.category !== "unconfirmed";
+  return true;
+}
+
+/** A charge (money out) in a spend category; refunds excluded. For alerts, not totals. */
+export function isSpendCharge(tx: SpendTxn): boolean {
+  return isSpendLike(tx) && tx.amountCents > 0;
 }
 
 export function isPostedSpend(tx: SpendTxn): boolean {

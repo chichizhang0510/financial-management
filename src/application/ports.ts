@@ -90,6 +90,15 @@ export type StoredTransaction = {
   excluded: boolean;
   obligationId: string | null;
   removed: boolean;
+  categorySource: "rule" | "model" | "human" | "undetermined";
+  categoryConfidenceMilli: number | null;
+  categoryReason: string | null;
+  categoryConfirmed: boolean;
+  reviewFlag: "low_confidence" | "invalid_model_output" | "undetermined" | null;
+  /** What the model proposed, kept even when it was not confident enough to apply. */
+  suggestedCategory: string | null;
+  /** Short facts the classifier relied on (decoded descriptor, lookup results). */
+  categoryEvidence: string[];
 };
 
 export type UpsertItemInput = {
@@ -123,6 +132,64 @@ export type UpsertTransactionInput = {
   merchantName: string | null;
   amountCents: number;
   category: string;
+  categorySource?: StoredTransaction["categorySource"];
+  categoryConfidenceMilli?: number | null;
+  categoryReason?: string | null;
+  categoryConfirmed?: boolean;
+  reviewFlag?: StoredTransaction["reviewFlag"];
+  suggestedCategory?: string | null;
+  categoryEvidence?: string[];
+};
+
+export type CategoryUpdate = {
+  confirm?: boolean;
+  source?: StoredTransaction["categorySource"];
+  confidenceMilli?: number | null;
+  reason?: string | null;
+  reviewFlag?: StoredTransaction["reviewFlag"];
+  suggestedCategory?: string | null;
+  evidence?: string[];
+};
+
+/**
+ * What happened to a category. Legacy rows written before this list existed use "auto" / "manual".
+ * - rule: a built-in rule or merchant rule set the category on ingest
+ * - model_applied: the model was confident; its category was applied (unconfirmed by a human)
+ * - model_unsure: the model could not decide; the row went to "unconfirmed"
+ * - rule_reclassify: a rule changed an existing row (for example after a new merchant rule)
+ * - unknown_backfill: an old "other" row with no matching rule moved to "unconfirmed"
+ * - human_merchant_rule: the operator set a category and pinned it to the merchant
+ * - human_single: the operator set a category for this transaction only
+ */
+export type ClassificationAction =
+  | "rule"
+  | "model_applied"
+  | "model_unsure"
+  | "rule_reclassify"
+  | "unknown_backfill"
+  | "human_merchant_rule"
+  | "human_single"
+  | "auto"
+  | "manual";
+
+export type AppendClassificationAuditInput = {
+  transactionId: string;
+  action: ClassificationAction;
+  source: StoredTransaction["categorySource"];
+  category: string;
+  previousCategory?: string | null;
+  suggestedCategory?: string | null;
+  confidenceMilli: number | null;
+  reason: string | null;
+  evidence?: string[];
+  reviewFlag: StoredTransaction["reviewFlag"];
+  model?: string | null;
+  promptVersion?: string | null;
+};
+
+export type StoredClassificationAudit = Required<AppendClassificationAuditInput> & {
+  id: string;
+  createdAt: Date;
 };
 
 export type TransactionFilter = {
@@ -176,7 +243,9 @@ export interface FinanceStore {
   listTransactions(filter?: TransactionFilter): Promise<StoredTransaction[]>;
   getTransactionByExternalId(externalId: string): Promise<StoredTransaction | null>;
   upsertTransaction(input: UpsertTransactionInput): Promise<StoredTransaction>;
-  updateTransactionCategory(id: string, category: string): Promise<void>;
+  updateTransactionCategory(id: string, category: string, patch?: CategoryUpdate): Promise<void>;
+  appendClassificationAudit(input: AppendClassificationAuditInput): Promise<StoredClassificationAudit>;
+  listClassificationAudits(transactionId?: string): Promise<StoredClassificationAudit[]>;
   markRemovedByExternalId(externalId: string): Promise<void>;
   insertBalanceSnapshot(input: InsertBalanceSnapshotInput): Promise<StoredBalanceSnapshot>;
   listBalanceSnapshots(): Promise<StoredBalanceSnapshot[]>;

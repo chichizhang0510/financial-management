@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { parseBoaCsv } from "@/adapters/csv/parse";
-import { classifyTransaction } from "@/domain/category";
+import { ingestTransactions, type IncomingTransaction } from "./classify-incoming";
 import { ValidationError } from "./errors";
 import { loadMerchantTags } from "./panel";
 import type { FinanceStore } from "./ports";
@@ -63,9 +63,9 @@ async function importOne(store: FinanceStore, file: CsvImportFile): Promise<CsvI
       lastSyncedAt: new Date(),
     });
 
-    let imported = 0;
     let skipped = 0;
     const failed = [...parsed.failed];
+    const incoming: IncomingTransaction[] = [];
     for (const row of parsed.rows) {
       const amountCents = -row.amountBankCents;
       const externalId = csvExternalId(accountKey, row.date, row.name, amountCents);
@@ -74,7 +74,7 @@ async function importOne(store: FinanceStore, file: CsvImportFile): Promise<CsvI
         skipped += 1;
         continue;
       }
-      await store.upsertTransaction({
+      incoming.push({
         accountId: account.id,
         source: "csv",
         externalId,
@@ -83,10 +83,10 @@ async function importOne(store: FinanceStore, file: CsvImportFile): Promise<CsvI
         name: row.name,
         merchantName: null,
         amountCents,
-        category: classifyTransaction({ name: row.name, tags }),
       });
-      imported += 1;
     }
+    const ingested = await ingestTransactions(store)(incoming, tags);
+    const imported = ingested.created;
 
     return {
       filename,

@@ -7,7 +7,8 @@ const agentTags = AGENT_MERCHANT_TAGS.map((tag) => ({ ...tag, source: "agent" as
 
 describe("classifyBankDescription", () => {
   it("handles bank operations", () => {
-    expect(classifyBankDescription("ZELLE TO ALEX")).toBe("transfer");
+    expect(classifyBankDescription("ZELLE TO ALEX")).toBe("people");
+    expect(classifyBankDescription("Online Banking transfer to CHK 4612")).toBe("transfer");
     expect(classifyBankDescription("BKOFAMERICA MOBILE PAYMENT THANK YOU")).toBe("credit_card_payment");
     expect(classifyBankDescription("PAYROLL DIRECT DEP")).toBe("income");
   });
@@ -73,7 +74,13 @@ describe("classifyTransaction", () => {
     expect(ALL_CATEGORIES).toContain("education");
     expect(ALL_CATEGORIES).toContain("entertainment");
     expect(ALL_CATEGORIES).toContain("medical");
+    expect(ALL_CATEGORIES).toContain("travel");
+    expect(ALL_CATEGORIES).toContain("clothing");
     expect(classifyTransaction({ name: "UW MEDICINE" })).toBe("medical");
+  });
+
+  it("does not mistake a merchant location named University for education", () => {
+    expect(classifyTransaction({ name: "LULULEMON UNIVERSITY V" })).not.toBe("education");
   });
 });
 
@@ -82,5 +89,20 @@ describe("parseUsdToCents", () => {
     expect(parseUsdToCents("-47.82")).toBe(-4782);
     expect(parseUsdToCents("1,234.56")).toBe(123456);
     expect(parseUsdToCents("($12.00)")).toBe(-1200);
+  });
+});
+
+describe("card payments from checking or savings", () => {
+  it("are card payments, not unknown money", () => {
+    expect(classifyBankDescription("PAYMENT FROM CHK 4612 CONF#abc")).toBe("credit_card_payment");
+    expect(classifyBankDescription("PAYMENT FROM SAV 4625 CONF#abc")).toBe("credit_card_payment");
+  });
+});
+
+describe("whole-word rent", () => {
+  it("matches rent but not Renton, parent or current", () => {
+    expect(classifyTransaction({ name: "RENT PAYMENT OCT" })).toBe("housing");
+    expect(classifyTransaction({ name: "IKEA RENTON WA" })).not.toBe("housing");
+    expect(classifyTransaction({ name: "PARENTS DAY SHOP" })).not.toBe("housing");
   });
 });

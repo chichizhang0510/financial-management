@@ -21,6 +21,9 @@ describe("getMonthAnalysis", () => {
       { category: "groceries", spent_cents: 4782, prior_cents: 0, delta_cents: 4782 },
     ]);
     expect(view.merchants).toEqual([{ name: "Safeway", spent_cents: 4782 }]);
+    expect(view.spend_by_account).toEqual([
+      expect.objectContaining({ name: "Plaid Checking", subtype: "checking", spent_cents: 4782 }),
+    ]);
     expect(view.stats.fees_cents).toBe(0);
     expect(view.anomalies.length).toBeLessThanOrEqual(5);
     expect(view.spend_series.dates[0]).toBe("2026-08-01");

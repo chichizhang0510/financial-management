@@ -1,7 +1,6 @@
-import { classifyTransaction } from "@/domain/category";
 import { dollarsToCents } from "@/domain/money";
 import { addCalendarDays, todayIsoDate } from "@/domain/month";
-import type { MerchantTag } from "@/domain/merchant-tag";
+import { autoClassifyUnconfirmed, ingestTransactions, type IncomingTransaction } from "./classify-incoming";
 import { NotFoundError } from "./errors";
 import { loadMerchantTags, reclassifyStoredTransactions, recordBalanceSnapshot } from "./panel";
 import type { FinanceStore, PlaidPort, PlaidTransactionSnapshot } from "./ports";
@@ -53,17 +52,20 @@ export function syncTransactions(deps: {
       let added = 0;
       let modified = 0;
       let removed = 0;
+      const ingest = ingestTransactions(deps.store);
 
       while (true) {
         const page = await deps.plaid.syncTransactions(accessToken, cursor);
+        const incoming: IncomingTransaction[] = [];
         for (const tx of page.added) {
-          await applyTransaction(deps.store, item.id, tx, tags);
+          incoming.push(await toIncoming(deps.store, item.id, tx));
           added += 1;
         }
         for (const tx of page.modified) {
-          await applyTransaction(deps.store, item.id, tx, tags);
+          incoming.push(await toIncoming(deps.store, item.id, tx));
           modified += 1;
         }
+        await ingest(incoming, tags);
         for (const externalId of page.removed) {
           await deps.store.markRemovedByExternalId(externalId);
           removed += 1;
@@ -79,10 +81,10 @@ export function syncTransactions(deps: {
         const end = todayIsoDate();
         const start = addCalendarDays(end, -21);
         const recent = await deps.plaid.listTransactionsRange(accessToken, start, end);
-        for (const tx of recent) {
-          await applyTransaction(deps.store, item.id, tx, tags);
-          backfilled += 1;
-        }
+        const incoming: IncomingTransaction[] = [];
+        for (const tx of recent) incoming.push(await toIncoming(deps.store, item.id, tx));
+        await ingest(incoming, tags);
+        backfilled = incoming.length;
       } catch {
         backfilled = 0;
       }
@@ -97,12 +99,15 @@ export function syncTransactions(deps: {
       });
     }
 
+    let classification = null;
     if (results.length > 0) {
       await reclassifyStoredTransactions(deps.store);
+      // Retry rows whose model call failed earlier (for example Core was offline).
+      classification = await autoClassifyUnconfirmed(deps.store)({ limit: 100 });
       await recordBalanceSnapshot(deps.store);
     }
 
-    return { items: results };
+    return { items: results, classification };
   };
 }
 
@@ -112,12 +117,11 @@ async function requireItem(store: FinanceStore, itemId: string) {
   return item;
 }
 
-async function applyTransaction(
+async function toIncoming(
   store: FinanceStore,
   itemId: string,
   tx: PlaidTransactionSnapshot,
-  tags: MerchantTag[],
-) {
+): Promise<IncomingTransaction> {
   let account = await store.getAccountByPlaidId(tx.plaidAccountId);
   if (!account) {
     account = await store.upsertAccount({
@@ -131,7 +135,7 @@ async function applyTransaction(
       balanceCents: 0,
     });
   }
-  await store.upsertTransaction({
+  return {
     accountId: account.id,
     source: "plaid",
     externalId: tx.transactionId,
@@ -140,12 +144,7 @@ async function applyTransaction(
     name: tx.name,
     merchantName: tx.merchantName,
     amountCents: dollarsToCents(tx.amount),
-    category: classifyTransaction({
-      name: tx.name,
-      merchantName: tx.merchantName,
-      pfcPrimary: tx.pfcPrimary,
-      pfcDetailed: tx.pfcDetailed,
-      tags,
-    }),
-  });
+    pfcPrimary: tx.pfcPrimary,
+    pfcDetailed: tx.pfcDetailed,
+  };
 }

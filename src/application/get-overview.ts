@@ -1,23 +1,51 @@
 import { cashRunway, lastSnapshotPerDay, netWorthDelta } from "@/domain/analysis";
-import { lastClosedYearMonths, todayIsoDate } from "@/domain/month";
+import { addCalendarDays, currentYearMonth, lastClosedYearMonths, monthDateRange, todayIsoDate } from "@/domain/month";
 import { cashTotals, sumLivingSpend } from "@/domain/spend";
 import {
   STALE_MS,
   freshnessPayload,
   latestSync,
   phase1Alerts,
-  reclassifyStoredTransactions,
   recordBalanceSnapshot,
   toAccountDto,
   toSpendTxn,
 } from "./panel";
 import type { FinanceStore } from "./ports";
 
+export type OverviewSeriesRange = "this_month" | "last_3_days" | "last_90_days" | "last_6_months" | "last_year" | "custom";
+
+function overviewWindow(input: { range?: string; from?: string; to?: string }, now: Date) {
+  const end = todayIsoDate(now);
+  const range: OverviewSeriesRange =
+    input.range === "last_3_days" ||
+    input.range === "last_90_days" ||
+    input.range === "last_6_months" ||
+    input.range === "last_year" ||
+    input.range === "custom"
+      ? input.range
+      : "this_month";
+
+  if (range === "custom") {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(input.from ?? "") || !/^\d{4}-\d{2}-\d{2}$/.test(input.to ?? "")) {
+      throw new Error("Custom overview range needs a valid start and end date.");
+    }
+    if ((input.from ?? "") > (input.to ?? "")) throw new Error("Custom overview range starts after it ends.");
+    return { range, start: input.from as string, end: input.to as string };
+  }
+
+  if (range === "this_month") {
+    const { start } = monthDateRange(currentYearMonth(now), Number(end.slice(-2)));
+    return { range, start, end };
+  }
+  const days = range === "last_3_days" ? 3 : range === "last_90_days" ? 90 : range === "last_6_months" ? 183 : 365;
+  return { range, start: addCalendarDays(end, -(days - 1)), end };
+}
+
 export function getOverview(store: FinanceStore) {
-  return async function run() {
+  return async function run(input: { range?: string; from?: string; to?: string } = {}) {
     const now = new Date();
     const asOf = todayIsoDate(now);
-    await reclassifyStoredTransactions(store);
+    const window = overviewWindow(input, now);
     const [items, accounts, snapshots, txs] = await Promise.all([
       store.listItems(),
       store.listAccounts(),
@@ -35,8 +63,9 @@ export function getOverview(store: FinanceStore) {
       if (written) snapshots.push(written);
     }
 
-    const series = lastSnapshotPerDay(snapshots);
-    const change = netWorthDelta(series, asOf);
+    const allSeries = lastSnapshotPerDay(snapshots);
+    const series = allSeries.filter((point) => point.date >= window.start && point.date <= window.end);
+    const change = netWorthDelta(series, window.end);
     const spendTxs = txs.map(toSpendTxn);
     const firstTxDate = txs.map((tx) => tx.date).sort()[0] ?? null;
     const closedMonths = lastClosedYearMonths(now, 3);
@@ -58,6 +87,7 @@ export function getOverview(store: FinanceStore) {
 
     return {
       schema_version: 1,
+      chart_window: window,
       connected,
       freshness: freshnessPayload(lastSyncedAt),
       alerts: phase1Alerts({

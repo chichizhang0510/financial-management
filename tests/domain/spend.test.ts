@@ -26,7 +26,9 @@ describe("spend classification", () => {
   it("skips excluded, transfers, income, and other months", () => {
     expect(countsAsSpend({ ...base, excluded: true }, "2026-08")).toBe(false);
     expect(countsAsSpend({ ...base, category: "transfer" }, "2026-08")).toBe(false);
-    expect(countsAsSpend({ ...base, amountCents: -100 }, "2026-08")).toBe(false);
+    // A refund in a spend category counts (it offsets charges); see "refunds" below.
+    expect(countsAsSpend({ ...base, amountCents: -100 }, "2026-08")).toBe(true);
+    expect(countsAsSpend({ ...base, category: "unconfirmed", amountCents: -100 }, "2026-08")).toBe(false);
     expect(countsAsSpend(base, "2026-07")).toBe(false);
   });
 
@@ -56,5 +58,40 @@ describe("cashTotals", () => {
     ]);
     expect(totals.cashTotalCents).toBe(6440000);
     expect(totals.liquidNetWorthCents).toBe(6156000);
+  });
+});
+
+describe("refunds", () => {
+  const base = { posted: true, excluded: false, date: "2026-10-01", obligationId: null };
+  it("a refund offsets the charge in the same category", () => {
+    const txs = [
+      { ...base, category: "transport", amountCents: 60970 },
+      { ...base, category: "transport", amountCents: 36550 },
+      { ...base, date: "2026-10-14", category: "transport", amountCents: -60970 },
+    ];
+    expect(sumLivingSpend(txs, "2026-10", "transport")).toBe(36550);
+  });
+
+  it("money in under unconfirmed or non-spend categories never offsets spend", () => {
+    const txs = [
+      { ...base, category: "dining", amountCents: 2000 },
+      { ...base, category: "unconfirmed", amountCents: -200000 },
+      { ...base, category: "income", amountCents: -500000 },
+      { ...base, category: "unconfirmed", amountCents: 1500 },
+    ];
+    expect(sumLivingSpend(txs, "2026-10")).toBe(3500);
+  });
+});
+
+describe("Zelle", () => {
+  const base = { posted: true, excluded: false, date: "2026-10-01", obligationId: null };
+  it("money sent by Zelle is spend; money received back offsets it", () => {
+    const txs = [
+      { ...base, category: "people", amountCents: 120000 },
+      { ...base, category: "people", amountCents: 4400 },
+      { ...base, category: "people", amountCents: -2000 },
+      { ...base, category: "transfer", amountCents: 600000 },
+    ];
+    expect(sumLivingSpend(txs, "2026-10")).toBe(122400);
   });
 });
