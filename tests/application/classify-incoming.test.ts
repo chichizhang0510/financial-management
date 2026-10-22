@@ -452,3 +452,21 @@ describe("incoming classification", () => {
     });
   });
 });
+
+describe("auto-apply threshold", () => {
+  it("applies at 0.7 and keeps 0.69 unconfirmed with the suggestion", async () => {
+    const { decideIncomingClassification } = await import("@/application/classify-incoming");
+    const at = decideIncomingClassification({
+      ruleCategory: "other",
+      suggestion: { category: "dining", confidence: 0.7, reason: "food truck", evidence: [] },
+      invalid: false,
+    });
+    expect(at).toMatchObject({ category: "dining", source: "model" });
+    const below = decideIncomingClassification({
+      ruleCategory: "other",
+      suggestion: { category: "dining", confidence: 0.69, reason: "maybe", evidence: [] },
+      invalid: false,
+    });
+    expect(below).toMatchObject({ category: "unconfirmed", suggestedCategory: "dining" });
+  });
+});

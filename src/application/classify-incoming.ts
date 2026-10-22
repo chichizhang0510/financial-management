@@ -14,7 +14,7 @@ import {
  * marked as model-made and unconfirmed. Below it the row goes to "unconfirmed" with the
  * proposal kept, so the operator can accept it in one click if they ever look.
  */
-export const AUTO_APPLY_CONFIDENCE = 0.8;
+export const AUTO_APPLY_CONFIDENCE = 0.7;
 
 export type IncomingTransaction = {
   accountId: string;
