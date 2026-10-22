@@ -368,6 +368,69 @@ describe("incoming classification", () => {
     expect(audits.at(-1)).toMatchObject({ action: "rule_reclassify", previousCategory: "shopping" });
   });
 
+  it("a human change or a rule override leaves no stale AI proposal on the row", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          suggestions: [
+            { transaction_id: "a", category: "shopping", confidence: 0.9, reason: "store", evidence: ["web: store"] },
+            { transaction_id: "b", category: "medical", confidence: 0.5, reason: "maybe", evidence: ["web: clinic?"] },
+          ],
+        }),
+      }),
+    );
+    process.env.LIFEOS_CORE_URL = "http://core.test";
+    const store = createMemoryStore();
+    const app = createApp({ store, plaid: createFakePlaid(), encrypt: (v) => v, decrypt: (v) => v });
+    const account = await checking(store);
+    await ingestTransactions(store)(
+      [incoming(account.id, "a", "ACME WIDGET"), incoming(account.id, "b", "ACME ZORP")],
+      [],
+    );
+    const a = await store.getTransactionByExternalId("a");
+    const b = await store.getTransactionByExternalId("b");
+    expect(b).toMatchObject({ suggestedCategory: "medical", categoryEvidence: ["web: clinic?"] });
+
+    // Human picks a category for b only.
+    await app.setTransactionCategory(b!.id, "dining", "single");
+    expect(await store.getTransactionByExternalId("b")).toMatchObject({
+      category: "dining",
+      categorySource: "human",
+      categoryConfidenceMilli: null,
+      categoryReason: null,
+      suggestedCategory: null,
+      categoryEvidence: [],
+      reviewFlag: null,
+    });
+
+    // A merchant rule for ACME WIDGET overrides the AI result on a.
+    await store.upsertMerchantTag({ needle: "ACME WIDGET", category: "home", source: "user", label: "Acme" });
+    await reclassifyStoredTransactions(store);
+    expect(await store.getTransactionByExternalId("a")).toMatchObject({
+      category: "home",
+      categorySource: "rule",
+      categoryConfidenceMilli: null,
+      categoryReason: null,
+      suggestedCategory: null,
+      categoryEvidence: [],
+    });
+    // Rows the rule already owned are tidied too.
+    await store.upsertTransaction({
+      ...incoming(account.id, "c", "ACME WIDGET"),
+      category: "home",
+      categorySource: "rule",
+      suggestedCategory: "income",
+      categoryEvidence: ["old"],
+    });
+    await reclassifyStoredTransactions(store);
+    expect(await store.getTransactionByExternalId("c")).toMatchObject({ suggestedCategory: null, categoryEvidence: [] });
+
+    // The AI's original proposal is still in the history.
+    expect((await store.listClassificationAudits(a?.id))[0]).toMatchObject({ action: "model_applied", category: "shopping" });
+  });
+
   it("single scope changes only that row and creates no merchant rule", async () => {
     const store = createMemoryStore();
     const app = createApp({ store, plaid: createFakePlaid(), encrypt: (v) => v, decrypt: (v) => v });

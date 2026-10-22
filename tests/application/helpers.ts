@@ -127,6 +127,8 @@ export function createMemoryStore(): FinanceStore {
         next.categoryConfidenceMilli = null;
         next.categoryReason = null;
         next.reviewFlag = null;
+        next.suggestedCategory = null;
+        next.categoryEvidence = [];
       } else if (patch) {
         if (patch.source) next.categorySource = patch.source;
         if ("confidenceMilli" in patch) next.categoryConfidenceMilli = patch.confidenceMilli ?? null;

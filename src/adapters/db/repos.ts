@@ -269,10 +269,16 @@ export function createPrismaStore(prisma: PrismaClient): FinanceStore {
         where: { id },
         data: patch?.confirm
           ? {
+              // A human decision replaces the AI's: clear its proposal so the row never
+              // shows a category and an AI reason that disagree. History stays in the audit.
               category,
               categoryConfirmed: true,
               categorySource: "human",
+              categoryConfidenceMilli: null,
+              categoryReason: null,
               reviewFlag: null,
+              suggestedCategory: null,
+              categoryEvidence: null,
             }
           : {
               category,

@@ -59,6 +59,8 @@ const CATEGORY_LABELS: Record<string, string> = {
   entertainment: "娱乐",
   medical: "医疗",
   other: "其他",
+  people: "Zelle / 个人",
+  unconfirmed: "未确认",
   income: "收入",
   transfer: "转账",
   credit_card_payment: "还信用卡",

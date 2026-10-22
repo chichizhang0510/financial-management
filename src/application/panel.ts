@@ -175,12 +175,31 @@ export async function reclassifyStoredTransactions(store: FinanceStore) {
     const next = classifyTransaction({ name: tx.name, merchantName: tx.merchantName, tags });
 
     if (next !== "other") {
-      if (next === tx.category && tx.categorySource === "rule") continue;
+      const staleProposal =
+        tx.suggestedCategory != null ||
+        tx.categoryEvidence.length > 0 ||
+        tx.categoryConfidenceMilli != null ||
+        tx.categoryReason != null;
+      if (next === tx.category && tx.categorySource === "rule") {
+        // Same answer as before; only tidy rows that still carry an old AI proposal.
+        if (staleProposal) {
+          await store.updateTransactionCategory(tx.id, next, {
+            reason: null,
+            confidenceMilli: null,
+            suggestedCategory: null,
+            evidence: [],
+          });
+        }
+        continue;
+      }
+      // The rule's result replaces any earlier AI proposal on the row.
       await store.updateTransactionCategory(tx.id, next, {
         source: "rule",
         reviewFlag: null,
         reason: null,
         confidenceMilli: null,
+        suggestedCategory: null,
+        evidence: [],
       });
       await store.appendClassificationAudit({
         transactionId: tx.id,

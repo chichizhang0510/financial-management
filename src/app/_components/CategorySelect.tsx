@@ -1,4 +1,4 @@
-import { ALL_CATEGORIES } from "@/domain/category";
+import { MODEL_CATEGORIES } from "@/domain/category";
 import { categoryLabel } from "./format";
 
 export function CategorySelect({
@@ -17,7 +17,12 @@ export function CategorySelect({
       value={value}
       onChange={(event) => onChange(event.target.value)}
     >
-      {ALL_CATEGORIES.map((category) => (
+      {value === "unconfirmed" ? (
+        <option value="unconfirmed" disabled>
+          {categoryLabel("unconfirmed")}
+        </option>
+      ) : null}
+      {MODEL_CATEGORIES.map((category) => (
         <option key={category} value={category}>
           {categoryLabel(category)}
         </option>
