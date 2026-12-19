@@ -18,6 +18,8 @@ model PlaidItem {
   lastSyncedAt          DateTime?
   createdAt             DateTime  @default(now())
   accounts              Account[]
+
+  @@map("finance_plaid_items")
 }
 
 model Account {
@@ -37,6 +39,8 @@ model Account {
   excluded         Boolean       @default(false)
   lastSyncedAt     DateTime?
   transactions     Transaction[]
+
+  @@map("finance_accounts")
 }
 
 model Transaction {
@@ -66,6 +70,7 @@ model Transaction {
   @@index([date])
   @@index([category])
   @@index([accountId])
+  @@map("finance_transactions")
 }
 
 model ClassificationAudit {
@@ -86,6 +91,7 @@ model ClassificationAudit {
   createdAt        DateTime    @default(now())
 
   @@index([transactionId, createdAt])
+  @@map("finance_classification_audits")
 }
 
 model MerchantTag {
@@ -95,6 +101,8 @@ model MerchantTag {
   source    String
   label     String
   updatedAt DateTime @updatedAt
+
+  @@map("finance_merchant_tags")
 }
 
 model BalanceSnapshot {
@@ -106,4 +114,5 @@ model BalanceSnapshot {
 
   @@index([asOfDate])
   @@index([capturedAt])
+  @@map("finance_balance_snapshots")
 }

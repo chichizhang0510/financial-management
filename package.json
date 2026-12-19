@@ -9,8 +9,9 @@
     "typecheck": "tsc --noEmit",
     "test:watch": "vitest",
     "db:generate": "prisma generate",
-    "db:migrate": "prisma migrate dev",
-    "db:push": "prisma db push",
+    "db:migrate": "node ../lifeOS-backend/scripts/refuse-schema-change.mjs",
+    "db:push": "node ../lifeOS-backend/scripts/refuse-schema-change.mjs",
+    "db:reset": "node ../lifeOS-backend/scripts/refuse-schema-change.mjs",
     "postinstall": "prisma generate"
   },
   "dependencies": {
