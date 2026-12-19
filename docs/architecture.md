@@ -18,7 +18,7 @@ this repo  →  overview / month / gate decision
 
 Flyer fetch, `ingredient_key`, recipes, WHOOP, the fridge.
 
-A grocery **receipt that restocks inventory** is Diet. A receipt that **matches a bank line** is this repo. Same photo may fan out later; two writes.
+A grocery receipt that restocks inventory is confirmed by LifeOS Core in `lifeOS-backend/data/lifeos.db`: receipt rows, an explicit cash transaction or a link to an existing transaction, and pantry lots commit together. This repo opens that same file. The receipt total is not spend.
 
 ## Facts vs judgment
 
@@ -31,7 +31,7 @@ A grocery **receipt that restocks inventory** is Diet. A receipt that **matches 
 
 - **Diet:** later, priced shopping-list rows in; gate out. This repo does not `search` ads.
 - **Health:** none.
-- **Personal Life OS:** later Agent may `GET` envelope remaining. No finance SQLite in that repo.
+- **Personal Life OS:** owns `data/lifeos.db`. This repo reads and writes the `finance_*` tables there. Later, Agent may `GET` envelope remaining.
 
 ## Run
 
